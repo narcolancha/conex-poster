@@ -1,7 +1,7 @@
 import type { PropertyDraft, TemplateConfig } from '../types/template';
 
-const TEMPLATE_STORAGE_KEY = 'poster-conex.template.v1';
-const DRAFT_STORAGE_PREFIX = 'poster-conex.propertyDraft.v1';
+const TEMPLATE_STORAGE_KEY = 'conex-poster.template.v1';
+const DRAFT_STORAGE_PREFIX = 'conex-poster.propertyDraft.v1';
 
 export type PersistenceChannel =
   | 'backend+local'
