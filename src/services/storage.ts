@@ -115,34 +115,29 @@ export const probeTemplateBackend = async (): Promise<boolean> => {
 
 export const loadTemplateFromApi = async (): Promise<TemplateConfig | null> => {
   try {
-    const directUrl = `${SUPABASE_URL}/storage/v1/object/public/${SUPABASE_BUCKET}/template.json`;
-    const response = await fetch(directUrl, {
+    const response = await fetch('/api/template', {
       method: 'GET',
       headers: {
         Accept: 'application/json',
       },
-      cache: 'no-store'
+      cache: 'no-store',
     });
 
     if (!response.ok) {
       return null;
     }
 
-    const payload = await parseApiJson<TemplateConfig>(response);
-    if (!payload || !isTemplateConfig(payload)) {
+    const payload = await parseApiJson<{ ok: boolean; template: TemplateConfig | null }>(response);
+    if (!payload?.ok || !payload.template || !isTemplateConfig(payload.template)) {
       return null;
     }
 
-    return payload;
+    return payload.template;
   } catch {
     return null;
   }
 };
 
-// Supabase Configuration — values come from environment variables
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
-const SUPABASE_BUCKET = 'template'; // El bucket debe llamarse así y ser público
 
 export const saveTemplateToApi = async (
   template: TemplateConfig,
@@ -150,43 +145,33 @@ export const saveTemplateToApi = async (
   try {
     const jsonStr = JSON.stringify(template);
     
-    // Subida directa a Supabase
-    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${SUPABASE_BUCKET}/template.json`, {
+    const response = await fetch(`/api/template`, {
       method: 'POST',
       headers: {
-        'apikey': SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
         'Content-Type': 'application/json',
-        'x-upsert': 'true' // Permite sobreescribir el archivo si ya existe
       },
       body: jsonStr
     });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
-      if (errorData?.statusCode === '404' && errorData?.error === 'Bucket not found') {
-        return {
-          ok: false,
-          message: 'Error: El bucket "templates" no existe en Supabase. Debes crearlo.',
-          channel: 'none',
-        };
-      }
       return {
         ok: false,
-        message: `Error guardando en Supabase: ${response.status} ${response.statusText}`,
+        message: `Error guardando en backend: ${errorData?.message || response.statusText}`,
         channel: 'none',
       };
     }
 
     return {
       ok: true,
-      message: 'Diseño guardado en Supabase al instante.',
+      message: 'Diseño guardado en la base de datos de Turso al instante.',
       channel: 'backend-only',
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const errorMessage = err instanceof Error ? err.message : 'Error al guardar.';
     return {
       ok: false,
-      message: err?.message ? `Error de conexión: ${err.message}` : 'Error al guardar.',
+      message: errorMessage ? `Error de conexión con la API: ${errorMessage}` : 'Error al guardar.',
       channel: 'none',
     };
   }
@@ -194,13 +179,8 @@ export const saveTemplateToApi = async (
 
 export const clearTemplateFromApi = async (): Promise<void> => {
   try {
-    // Para limpiar la DB borramos el objeto
-    await fetch(`${SUPABASE_URL}/storage/v1/object/${SUPABASE_BUCKET}/template.json`, {
+    await fetch(`/api/template`, {
       method: 'DELETE',
-      headers: {
-        'apikey': SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
-      }
     });
   } catch {
     // Ignorar si falla

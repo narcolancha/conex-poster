@@ -320,10 +320,11 @@ export const usePosterStore = create<PosterState>((set, get) => {
         };
       }
 
+      console.error('Remote save failed:', remoteResult.message);
       return {
         ok: true,
         message:
-          'Plantilla guardada en este navegador. No se pudo sincronizar con el backend ahora.',
+          'Plantilla guardada en este navegador. No se pudo sincronizar con el backend ahora. Error: ' + remoteResult.message,
         channel: 'local-only',
       };
     },

@@ -1,27 +1,21 @@
-import { del, list, put } from '@vercel/blob';
+import { createClient } from '@libsql/client';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-const BLOB_TEMPLATE_PATH = 'poster-conex/template.json';
 const LOCAL_TEMPLATE_PATH = path.join(process.cwd(), '.data', 'template.json');
 
-export const getBlobToken = () => {
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
-    return process.env.BLOB_READ_WRITE_TOKEN;
-  }
+const getTursoClient = () => {
+  const url = process.env.TURSO_DATABASE_URL;
+  const authToken = process.env.TURSO_AUTH_TOKEN;
 
-  // Soporte para nombres prefijados cuando hay múltiples Blob stores conectados.
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key.endsWith('BLOB_READ_WRITE_TOKEN') && typeof value === 'string' && value.length > 0) {
-      return value;
-    }
+  if (url && authToken) {
+    return createClient({
+      url,
+      authToken,
+    });
   }
 
   return null;
-};
-
-const hasBlobStorage = () => {
-  return Boolean(getBlobToken());
 };
 
 const ensureLocalDirectory = async () => {
@@ -29,51 +23,33 @@ const ensureLocalDirectory = async () => {
   await fs.mkdir(directory, { recursive: true });
 };
 
-const loadFromBlob = async () => {
-  const token = getBlobToken();
-  const result = await list({
-    prefix: BLOB_TEMPLATE_PATH,
-    limit: 1,
-    ...(token ? { token } : {}),
-  });
-  const latestBlob = result.blobs[0];
-
-  if (!latestBlob) {
-    return null;
-  }
-
-  const response = await fetch(latestBlob.url, { cache: 'no-store' });
-  if (!response.ok) {
-    return null;
-  }
-
-  return response.text();
-};
-
-const saveToBlob = async (payload) => {
-  const token = getBlobToken();
-  const existing = await list({
-    prefix: BLOB_TEMPLATE_PATH,
-    limit: 20,
-    ...(token ? { token } : {}),
-  });
-  if (existing.blobs.length > 0) {
-    await del(existing.blobs.map((blob) => blob.url), {
-      ...(token ? { token } : {}),
-    });
-  }
-
-  await put(BLOB_TEMPLATE_PATH, payload, {
-    access: 'public',
-    addRandomSuffix: false,
-    contentType: 'application/json',
-    ...(token ? { token } : {}),
-  });
+const initTable = async (client) => {
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS templates (
+      id TEXT PRIMARY KEY,
+      payload TEXT NOT NULL
+    )
+  `);
 };
 
 export const readTemplatePayload = async () => {
-  if (hasBlobStorage()) {
-    return loadFromBlob();
+  const client = getTursoClient();
+
+  if (client) {
+    try {
+      await initTable(client);
+      const result = await client.execute({
+        sql: "SELECT payload FROM templates WHERE id = 'global'",
+        args: []
+      });
+      if (result.rows.length > 0) {
+        return result.rows[0].payload;
+      }
+      return null;
+    } catch (e) {
+      console.error('Turso read error:', e);
+      return null;
+    }
   }
 
   try {
@@ -84,9 +60,20 @@ export const readTemplatePayload = async () => {
 };
 
 export const writeTemplatePayload = async (payload) => {
-  if (hasBlobStorage()) {
-    await saveToBlob(payload);
-    return { storage: 'blob' };
+  const client = getTursoClient();
+
+  if (client) {
+    try {
+      await initTable(client);
+      await client.execute({
+        sql: "INSERT INTO templates (id, payload) VALUES ('global', ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
+        args: [payload]
+      });
+      return { storage: 'turso' };
+    } catch (e) {
+      console.error('Turso write error:', e);
+      throw new Error('No se pudo guardar en Turso');
+    }
   }
 
   await ensureLocalDirectory();
@@ -95,17 +82,17 @@ export const writeTemplatePayload = async (payload) => {
 };
 
 export const removeTemplatePayload = async () => {
-  if (hasBlobStorage()) {
-    const token = getBlobToken();
-    const existing = await list({
-      prefix: BLOB_TEMPLATE_PATH,
-      limit: 20,
-      ...(token ? { token } : {}),
-    });
-    if (existing.blobs.length > 0) {
-      await del(existing.blobs.map((blob) => blob.url), {
-        ...(token ? { token } : {}),
+  const client = getTursoClient();
+
+  if (client) {
+    try {
+      await initTable(client);
+      await client.execute({
+        sql: "DELETE FROM templates WHERE id = 'global'",
+        args: []
       });
+    } catch (e) {
+      console.error('Turso delete error:', e);
     }
     return;
   }
