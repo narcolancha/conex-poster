@@ -2,7 +2,7 @@ import { del, list, put } from '@vercel/blob';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-const BLOB_TEMPLATE_PATH = 'inmobiliaria/template.json';
+const BLOB_TEMPLATE_PATH = 'poster-conex/template.json';
 const LOCAL_TEMPLATE_PATH = path.join(process.cwd(), '.data', 'template.json');
 
 export const getBlobToken = () => {
